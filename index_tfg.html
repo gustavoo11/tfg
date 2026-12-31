@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configurar pantalla</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 26rem; margin: 0 auto; padding: 16px; color: #16191d; background: #fff; }
+  h1 { font-size: 1.35rem; }
+  label { display: block; margin: 12px 0 4px; font-weight: 600; }
+  input, select, button { box-sizing: border-box; width: 100%; font: inherit; padding: 10px; border: 1px solid #8a9099; border-radius: 6px; }
+  button { margin-top: 16px; background: #14532d; color: #fff; border: 0; cursor: pointer; }
+  button:disabled { background: #9aa1a9; cursor: default; }
+  fieldset { border: 0; padding: 0; margin: 0; }
+  #estado { margin-top: 16px; min-height: 3em; }
+  small { color: #555c66; }
+</style>
+</head>
+<body>
+<h1>Configurar pantalla del laboratorio</h1>
+<p><small>Pulsa Conectar, elige el equipo que aparece en la pantalla (LAB-XXXX) y escribe el PIN cuando lo pida el sistema.</small></p>
+<button id="conectar">Conectar por Bluetooth</button>
+
+<form id="form">
+  <fieldset id="campos" disabled>
+    <label for="lab">ID del laboratorio</label>
+    <input id="lab" type="number" min="1" required>
+    <label for="ssid">Red WiFi (SSID)</label>
+    <input id="ssid" maxlength="32" required autocomplete="off">
+    <label for="pass">Contraseña WiFi</label>
+    <input id="pass" type="password" maxlength="63" autocomplete="off">
+    <small>Si no cambias de red, déjala vacía para conservar la guardada.</small>
+    <label><input id="abierta" type="checkbox" style="width:auto"> Red abierta (sin contraseña)</label>
+    <label for="ano">Año de inicio del curso</label>
+    <input id="ano" type="number" min="2020" max="2100" required>
+    <label for="cua">Cuatrimestre</label>
+    <select id="cua"><option value="0">1º</option><option value="1">2º</option></select>
+    <label for="idtec">idtec (servidor Petrus)</label>
+    <input id="idtec" type="number" min="1" required>
+    <button type="submit">Guardar en la placa</button>
+  </fieldset>
+</form>
+<p id="estado" role="status"></p>
+
+<script>
+// Mismos UUID que en src/aprovisionamiento.h
+const SERVICIO = '8f1d0001-6c3a-4b7e-9a52-2f4b1c7d9e10';
+const CONFIG   = '8f1d0002-6c3a-4b7e-9a52-2f4b1c7d9e10';
+const ESTADO   = '8f1d0003-6c3a-4b7e-9a52-2f4b1c7d9e10';
+
+const $ = id => document.getElementById(id);
+const decir = t => { $('estado').textContent = t; };
+let cConfig = null, ssidGuardado = '', guardado = false;
+
+if (!navigator.bluetooth) {
+  $('conectar').disabled = true;
+  decir('Este navegador no tiene Web Bluetooth. Usa Chrome o Edge (en iPhone y Safari no funciona).');
+}
+
+// La primera lectura dispara el emparejamiento y puede fallar mientras se escribe el PIN
+async function leerConReintentos(c) {
+  for (let i = 0; ; i++) {
+    try { return await c.readValue(); }
+    catch (e) {
+      if (i >= 4) throw e;
+      await new Promise(r => setTimeout(r, 2000));
+    }
+  }
+}
+
+$('conectar').onclick = async () => {
+  try {
+    decir('Buscando…');
+    const equipo = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICIO] }] });
+    equipo.addEventListener('gattserverdisconnected', () => {
+      $('campos').disabled = true;
+      if (!guardado) decir('Se ha perdido la conexión. Vuelve a pulsar Conectar.');
+    });
+    decir('Conectando con ' + equipo.name + '… escribe el PIN de la pantalla si lo pide.');
+    const servicio = await (await equipo.gatt.connect()).getPrimaryService(SERVICIO);
+    cConfig = await servicio.getCharacteristic(CONFIG);
+    const cEstado = await servicio.getCharacteristic(ESTADO);
+
+    const actual = JSON.parse(new TextDecoder().decode(await leerConReintentos(cEstado)));
+    ssidGuardado = actual.ssid;
+    guardado = false;
+    for (const k of ['lab', 'ssid', 'ano', 'cua', 'idtec']) $(k).value = actual[k];
+
+    await cEstado.startNotifications();
+    cEstado.addEventListener('characteristicvaluechanged', ev => {
+      const texto = new TextDecoder().decode(ev.target.value);
+      if (texto === 'OK') {
+        guardado = true;
+        decir('Guardado. La placa se reinicia: comprueba el horario en la pantalla.');
+      } else if (texto.startsWith('ERROR')) {
+        decir(texto);
+      }
+    });
+    $('campos').disabled = false;
+    decir('Conectado a ' + equipo.name + '.');
+  } catch (e) {
+    decir('No se pudo conectar: ' + e.message);
+  }
+};
+
+$('form').onsubmit = async ev => {
+  ev.preventDefault();
+  const datos = {
+    ssid: $('ssid').value,
+    lab: Number($('lab').value),
+    ano: Number($('ano').value),
+    cua: Number($('cua').value),
+    idtec: Number($('idtec').value)
+  };
+  // sin "pass" la placa conserva la que tiene (si la red no cambia)
+  if ($('abierta').checked) datos.pass = '';
+  else if ($('pass').value) datos.pass = $('pass').value;
+  else if (datos.ssid !== ssidGuardado) return decir('Escribe la contraseña de la nueva red.');
+
+  try {
+    decir('Enviando…');
+    await cConfig.writeValueWithResponse(new TextEncoder().encode(JSON.stringify(datos)));
+  } catch (e) {
+    if (!guardado) decir('No se pudo enviar: ' + e.message);
+  }
+};
+</script>
+</body>
+</html>
