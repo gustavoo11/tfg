@@ -8,39 +8,65 @@
   body { font-family: system-ui, sans-serif; max-width: 26rem; margin: 0 auto; padding: 16px; color: #16191d; background: #fff; }
   h1 { font-size: 1.35rem; }
   label { display: block; margin: 12px 0 4px; font-weight: 600; }
-  input, select, button { box-sizing: border-box; width: 100%; font: inherit; padding: 10px; border: 1px solid #8a9099; border-radius: 6px; }
+  input, button { box-sizing: border-box; width: 100%; font: inherit; padding: 10px; border: 1px solid #8a9099; border-radius: 6px; }
+  input[type=checkbox] { width: auto; }
   button { margin-top: 16px; background: #14532d; color: #fff; border: 0; cursor: pointer; }
-  button:disabled { background: #9aa1a9; cursor: default; }
+  button.secundario { background: #fff; color: #14532d; border: 1px solid #14532d; }
+  button:disabled { background: #9aa1a9; color: #fff; border-color: #9aa1a9; cursor: default; }
   fieldset { border: 0; padding: 0; margin: 0; }
-  #estado { margin-top: 16px; min-height: 3em; }
+  #estado { margin-top: 16px; min-height: 3em; font-weight: 600; }
   small { color: #555c66; }
+  details { margin-top: 16px; border-top: 1px solid #d5d8dc; padding-top: 12px; }
+  summary { cursor: pointer; font-weight: 600; }
+  li { margin: 6px 0; }
+  a { color: #14532d; }
 </style>
 </head>
 <body>
 <h1>Configurar pantalla del laboratorio</h1>
-<p><small>Pulsa Conectar, elige el equipo que aparece en la pantalla (LAB-XXXX) y escribe el PIN cuando lo pida el sistema.</small></p>
-<button id="conectar">Conectar por Bluetooth</button>
 
-<form id="form">
-  <fieldset id="campos" disabled>
-    <label for="lab">ID del laboratorio</label>
-    <input id="lab" type="number" min="1" required>
-    <label for="ssid">Red WiFi (SSID)</label>
-    <input id="ssid" maxlength="32" required autocomplete="off">
-    <label for="pass">Contraseña WiFi</label>
-    <input id="pass" type="password" maxlength="63" autocomplete="off">
-    <small>Si no cambias de red, déjala vacía para conservar la guardada.</small>
-    <label><input id="abierta" type="checkbox" style="width:auto"> Red abierta (sin contraseña)</label>
-    <label for="ano">Año de inicio del curso</label>
-    <input id="ano" type="number" min="2020" max="2100" required>
-    <label for="cua">Cuatrimestre</label>
-    <select id="cua"><option value="0">1º</option><option value="1">2º</option></select>
-    <label for="idtec">idtec (servidor Petrus)</label>
-    <input id="idtec" type="number" min="1" required>
-    <button type="submit">Guardar en la placa</button>
-  </fieldset>
-</form>
-<p id="estado" role="status"></p>
+<div id="iphone" hidden>
+  <p>En el iPhone, Safari y Chrome no pueden usar Bluetooth desde una página. Hay que abrir esta misma página con <b>Bluefy</b>, un navegador gratuito:</p>
+  <ol>
+    <li><a href="https://apps.apple.com/app/id1492822055">Instala Bluefy desde la App Store</a> y dale permiso de Bluetooth.</li>
+    <li>Copia la dirección de esta página y pégala en Bluefy.</li>
+  </ol>
+  <button id="copiar" class="secundario">Copiar la dirección</button>
+</div>
+
+<div id="app">
+  <p><small>Pulsa Conectar, elige el equipo que aparece en la pantalla (LAB-XXXX) y escribe el PIN cuando lo pida el sistema.</small></p>
+  <button id="conectar">Conectar por Bluetooth</button>
+  <p id="estado" role="status"></p>
+
+  <form id="form">
+    <fieldset id="campos" disabled>
+      <label for="lab">ID del laboratorio</label>
+      <input id="lab" type="number" min="1" max="999999" required>
+      <label for="ssid">Red WiFi (SSID)</label>
+      <input id="ssid" maxlength="32" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <label for="pass">Contraseña WiFi</label>
+      <input id="pass" type="password" minlength="8" maxlength="63" autocomplete="off">
+      <small>Si no cambias de red, déjala vacía para conservar la guardada.</small>
+      <label><input id="abierta" type="checkbox"> Red abierta (sin contraseña)</label>
+      <label for="idtec">idtec (servidor Petrus)</label>
+      <input id="idtec" type="number" min="1" max="9999" required>
+      <button type="submit">Guardar en la placa</button>
+    </fieldset>
+  </form>
+
+  <details id="ayuda">
+    <summary>Mi pantalla no aparece en la lista</summary>
+    <ul>
+      <li>La pantalla tiene que mostrar «Configurar por Bluetooth» y un PIN. Si muestra el horario, mantén pulsado el botón IO21 durante 2 segundos.</li>
+      <li>En Mac: Ajustes del Sistema → Privacidad y seguridad → Bluetooth, activa Chrome y vuelve a abrirlo.</li>
+      <li>Comprueba que ningún otro móvil u ordenador esté ya conectado a ella.</li>
+      <li>No la busques en los ajustes de Bluetooth del sistema: conéctate siempre desde esta página.</li>
+    </ul>
+    <button id="todos" class="secundario">Buscar sin filtro (ver todos los Bluetooth)</button>
+    <p><small>Si así no sale ningún equipo, el problema es el permiso de Bluetooth del navegador. Si salen otros pero no LAB-XXXX, el problema está en la placa.</small></p>
+  </details>
+</div>
 
 <script>
 // Mismos UUID que en src/aprovisionamiento.h
@@ -50,66 +76,122 @@ const ESTADO   = '8f1d0003-6c3a-4b7e-9a52-2f4b1c7d9e10';
 
 const $ = id => document.getElementById(id);
 const decir = t => { $('estado').textContent = t; };
+const botones = activos => { $('conectar').disabled = $('todos').disabled = !activos; };
 let cConfig = null, ssidGuardado = '', guardado = false;
 
+// ---------- ¿Puede este navegador usar Bluetooth? ----------
 if (!navigator.bluetooth) {
-  $('conectar').disabled = true;
-  decir('Este navegador no tiene Web Bluetooth. Usa Chrome o Edge (en iPhone y Safari no funciona).');
+  // el iPad se identifica como un Mac, pero con pantalla táctil
+  const esIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+                (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  if (esIOS) {
+    $('iphone').hidden = false;
+    $('app').hidden = true;
+  } else {
+    botones(false);
+    decir(window.isSecureContext
+      ? 'Este navegador no puede usar Bluetooth. Abre la página con Chrome o Edge.'
+      : 'La página tiene que abrirse con una dirección https:// para poder usar Bluetooth.');
+  }
 }
 
-// La primera lectura dispara el emparejamiento y puede fallar mientras se escribe el PIN
-async function leerConReintentos(c) {
+$('copiar').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    $('copiar').textContent = 'Dirección copiada';
+  } catch (e) {
+    prompt('Copia esta dirección:', location.href);
+  }
+};
+
+// ---------- Conexión ----------
+// La primera lectura dispara el emparejamiento y puede fallar mientras se
+// escribe el PIN: se reintenta durante un minuto.
+async function leerConReintentos(equipo, c) {
   for (let i = 0; ; i++) {
     try { return await c.readValue(); }
     catch (e) {
-      if (i >= 4) throw e;
+      if (i >= 30 || !equipo.gatt.connected) throw e;
       await new Promise(r => setTimeout(r, 2000));
     }
   }
 }
 
-$('conectar').onclick = async () => {
+function alDesconectar() {
+  $('campos').disabled = true;
+  botones(true);
+  if (!guardado) decir('Se ha perdido la conexión. Vuelve a pulsar Conectar.');
+}
+
+function alRecibirEstado(ev) {
+  const texto = new TextDecoder().decode(ev.target.value);
+  if (texto === 'OK') {
+    guardado = true;
+    $('campos').disabled = true;
+    $('pass').value = '';
+    decir('Guardado. La placa se reinicia: comprueba el horario en la pantalla.');
+  } else if (texto.startsWith('ERROR')) {
+    decir(texto);
+  }
+}
+
+async function conectar(opciones) {
+  let equipo;
+  botones(false);
+  decir('Buscando…');
   try {
-    decir('Buscando…');
-    const equipo = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICIO] }] });
-    equipo.addEventListener('gattserverdisconnected', () => {
-      $('campos').disabled = true;
-      if (!guardado) decir('Se ha perdido la conexión. Vuelve a pulsar Conectar.');
-    });
-    decir('Conectando con ' + equipo.name + '… escribe el PIN de la pantalla si lo pide.');
-    const servicio = await (await equipo.gatt.connect()).getPrimaryService(SERVICIO);
+    equipo = await navigator.bluetooth.requestDevice(opciones);
+  } catch (e) {
+    botones(true);
+    if (e.name === 'NotFoundError') {      // se cerró la lista sin elegir nada
+      decir('No has elegido ninguna pantalla. Si no aparecía, mira la ayuda de abajo.');
+      $('ayuda').open = true;
+    } else {
+      decir('No se pudo buscar: ' + e.message);
+    }
+    return;
+  }
+
+  try {
+    guardado = false;
+    equipo.addEventListener('gattserverdisconnected', alDesconectar);
+    decir('Conectando con ' + (equipo.name || 'el equipo') + '… escribe el PIN de la pantalla cuando lo pida.');
+    const servidor = await equipo.gatt.connect();
+    let servicio;
+    try { servicio = await servidor.getPrimaryService(SERVICIO); }
+    catch (e) { throw new Error('ese equipo no responde como una pantalla de laboratorio.'); }
     cConfig = await servicio.getCharacteristic(CONFIG);
     const cEstado = await servicio.getCharacteristic(ESTADO);
 
-    const actual = JSON.parse(new TextDecoder().decode(await leerConReintentos(cEstado)));
+    const actual = JSON.parse(new TextDecoder().decode(await leerConReintentos(equipo, cEstado)));
     ssidGuardado = actual.ssid;
-    guardado = false;
-    for (const k of ['lab', 'ssid', 'ano', 'cua', 'idtec']) $(k).value = actual[k];
+    for (const k of ['lab', 'ssid', 'idtec']) $(k).value = actual[k];
 
+    cEstado.addEventListener('characteristicvaluechanged', alRecibirEstado);
     await cEstado.startNotifications();
-    cEstado.addEventListener('characteristicvaluechanged', ev => {
-      const texto = new TextDecoder().decode(ev.target.value);
-      if (texto === 'OK') {
-        guardado = true;
-        decir('Guardado. La placa se reinicia: comprueba el horario en la pantalla.');
-      } else if (texto.startsWith('ERROR')) {
-        decir(texto);
-      }
-    });
     $('campos').disabled = false;
-    decir('Conectado a ' + equipo.name + '.');
+    decir('Conectado a ' + (equipo.name || 'la pantalla') + '.');
   } catch (e) {
+    guardado = true;                       // que alDesconectar no tape este mensaje
+    if (equipo.gatt.connected) equipo.gatt.disconnect();
+    botones(true);
     decir('No se pudo conectar: ' + e.message);
   }
-};
+}
 
+// Se busca por servicio o por nombre: basta con que coincida uno de los dos
+$('conectar').onclick = () => conectar({
+  filters: [{ services: [SERVICIO] }, { namePrefix: 'LAB-' }],
+  optionalServices: [SERVICIO]
+});
+$('todos').onclick = () => conectar({ acceptAllDevices: true, optionalServices: [SERVICIO] });
+
+// ---------- Envío ----------
 $('form').onsubmit = async ev => {
   ev.preventDefault();
   const datos = {
     ssid: $('ssid').value,
     lab: Number($('lab').value),
-    ano: Number($('ano').value),
-    cua: Number($('cua').value),
     idtec: Number($('idtec').value)
   };
   // sin "pass" la placa conserva la que tiene (si la red no cambia)
@@ -119,7 +201,9 @@ $('form').onsubmit = async ev => {
 
   try {
     decir('Enviando…');
-    await cConfig.writeValueWithResponse(new TextEncoder().encode(JSON.stringify(datos)));
+    const bytes = new TextEncoder().encode(JSON.stringify(datos));
+    if (cConfig.writeValueWithResponse) await cConfig.writeValueWithResponse(bytes);
+    else await cConfig.writeValue(bytes);
   } catch (e) {
     if (!guardado) decir('No se pudo enviar: ' + e.message);
   }
